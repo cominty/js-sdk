@@ -87,18 +87,116 @@ final status, both sharing a `correlation_id`. Use `isTerminalStatus(status)` an
 | `waiting_for_start` | The run is queued, waiting for a worker | — |
 | `setting_up_sandbox` | The execution sandbox is being provisioned | — |
 | `uploading_file` | A file is being uploaded | `filename` |
-| `llm` | An LLM call | `description`, `model`, `error?` |
-| `tool_call` | A tool call | `name`, `description`, `message?` (on success), `error?` (on failure) |
-| `intermediary_update` | A human-readable progress note from the agent | `message` |
-| `result` | The agent's answer | `reply`, `files`, `questions?`, `metadata?`, `cost` |
+| `llm` | An LLM call | `description`, `model`, `error?`; on success `truncated?`, `cost?` |
+| `tool_call` | A tool call | `name`, `description`, `truncated?`; `arguments?`, `meta_arguments?` (while running); `message?` (on success); `error?` (on failure); `cost?` (paid tools) |
+| `intermediary_update` | A human-readable progress note from the agent | `message`, `truncated?` |
+| `result` | The agent's answer | `reply`, `files`, `questions?`, `metadata?`, `cost`, `duration_ms?` |
 
 Two things about `result`:
 
 - It is **not the end of the stream.** More events can follow it. The stream ends
   when the final message arrives, which is when your `for await` loop exits.
-- `data.cost` holds money amounts (`total`, `input_cost`, `output_cost`) as
-  decimal **strings**. Keep them as strings, or use a decimal library; converting
-  to `number` loses precision when you add them up.
+- `data.cost` holds money amounts (`total`, `input_cost`, `output_cost`,
+  `extra_cost`) as decimal **strings**. Keep them as strings, or use a decimal
+  library; converting to `number` loses precision when you add them up.
+
+### Tool inputs and outputs
+
+A `tool_call` reports twice. While `running`, `data.arguments` is what the tool
+received. On `success`, `data.message` is what it returned:
+
+```ts
+if (event.name === 'tool_call') {
+    if (event.status === 'running') console.log(event.data.name, event.data.arguments)
+    if (event.status === 'success') console.log(event.data.message)
+}
+```
+
+- A command that exits with a non-zero code is a `success`, with its output in
+  `message`.
+- A tool that raises ends in a failure status, and `data.error` is always
+  `"Unexpected error while running the tool"`.
+
+### Truncation
+
+The agent always works on the full content. Only the copy sent to you, in the
+stream and in a thread's stored `events`, is cut when it is too large, so a big
+file or a long log does not flood your frontend. Three things are bounded:
+
+| What | How it is cut |
+| --- | --- |
+| LLM text: `llm` `description`, `intermediary_update` `message` | Cut at a maximum length |
+| Tool `arguments` | Long strings are cut and end with `...`; objects and lists keep a limited number of items and levels of nesting; the whole is capped in size. The result is always valid JSON |
+| Tool output: `tool_call` `message` | The beginning and the end are kept, joined by `... [truncated N chars] ...` |
+
+Today the server cuts LLM text at 5,000 characters, each argument string at 200,
+and a tool output above 10,000 (5,000 kept at each end). **These limits are
+server defaults and can change: do not hard-code them.** Every cut is flagged
+instead:
+
+- `data.truncated` is `true` on the event: `llm` on success,
+  `intermediary_update`, `tool_call` while running (its arguments) and on success
+  (its output). An event stored before this existed has no `truncated`: read a
+  missing one as `false`.
+- For arguments, `data.meta_arguments` mirrors the values that were cut. Each one
+  holds a `_cmt_meta` object, typed as `TruncationMeta`: the `reason`
+  (`max_string_len`, `max_breadth`, `max_size`, `max_depth` or
+  `cyclic_reference`), the `original_len` and the `kept_len`.
+
+```json
+{
+    "name": "tool_call",
+    "status": "running",
+    "data": {
+        "name": "write_file",
+        "arguments": {
+            "path": "/home/cominty/e2e_stream.txt",
+            "content": "hello hello hello ... hello h..."
+        },
+        "truncated": true,
+        "meta_arguments": {
+            "content": {
+                "_cmt_meta": {
+                    "truncated": true,
+                    "reason": "max_string_len",
+                    "type": "string",
+                    "original_len": 443,
+                    "kept_len": 200
+                }
+            }
+        }
+    }
+}
+```
+
+`content` was 443 characters and 200 were kept, the `...` included. `path` is
+whole, so it has no entry in `meta_arguments`.
+
+### Costs
+
+Cost is reported at three levels:
+
+| Where | Type | What it covers |
+| --- | --- | --- |
+| `llm` event, on success: `data.cost` | `LlmCallCost` | One model call: tokens (`input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `output_tokens`) and amounts. Absent when the provider reported no usage. `failed: true` means the call could not be priced, not that it was free |
+| `tool_call` event of a paid tool (image, video, music): `data.cost` | `ToolCallCost` | That call: `total` and a `breakdown` |
+| `result` event: `data.cost`, and the final message: `cost` | `Cost`, `MessageCost` | The whole run. Paid tools add `extra_cost` |
+
+The run's `cost.total` is the amount to bill and to show. The `result` event and
+the final message carry the same `cost` and `duration_ms`, and both are kept on
+the thread: `client.threads.get` returns every message with its `cost`, its
+`duration_ms` and its `events`, costs, arguments and outputs included.
+
+Good to know:
+
+- `cost` and `duration_ms` are `null` on a message that is running, that failed,
+  or that was created before this feature.
+- A cancelled run is billed. Read the thread again a few seconds after
+  `chat.cancel` to see its cost.
+- Thread titles and readable tool descriptions are written by helper models whose
+  cost is not included. Costs summed over a thread can be a few cents below the
+  bill.
+- `cost.cached_tokens` is deprecated: read `cache_read_tokens`.
 
 ## Handling events you don't know about
 
@@ -253,5 +351,6 @@ export async function POST(request: Request): Promise<Response> {
 }
 ```
 
-Relay only what your UI needs. Events can include tool names, model names and
-cost, which you may not want to expose to end users.
+Relay only what your UI needs. Events include tool names, tool arguments and
+outputs, model names and costs, which you may not want to expose to end users:
+costs in particular rarely help them.

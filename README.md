@@ -139,12 +139,35 @@ for await (const event of run) {
     } else if (event.name === 'llm') {
         console.log(`llm  ${event.data.description}`)
     } else if (event.name === 'result') {
-        console.log(`cost ${event.data.cost.total}`)
+        console.log(`cost ${event.data.cost.total} in ${event.data.duration_ms} ms`)
     }
 }
 
 console.log('FINAL:', await run.text()) // available after the stream drains
 ```
+
+Tool calls carry what they received and returned: `event.data.arguments` on
+`running`, `event.data.message` (the output) on `success`. Both are bounded
+before they reach you: check `event.data.truncated` to know whether you see the
+full content. Each `llm` event carries the cost of its model call in
+`event.data.cost`, and paid tools (image, video, music) carry theirs too.
+
+### Read the cost of a run
+
+The finished message holds the cost and the duration of the run:
+
+```ts
+const message = await run.result()
+if (message.cost) {
+    console.log(message.cost.total, message.duration_ms) // `total` is the amount to bill
+}
+```
+
+`cost` and `duration_ms` are `null` while a message is running, when it failed,
+and on messages created before this feature. A cancelled run is billed, and gets
+them a few seconds after `chat.cancel`: read the thread again to see them. They
+are kept on the thread, so `client.threads.get` gives them back later, along
+with each message's `events`.
 
 > This is **progress streaming, not token streaming** — there is no text-delta
 > event. The reply arrives whole, once, in the `result` event and again in the
@@ -729,9 +752,15 @@ a retry policy you can copy.
 
 ## Costs are strings
 
-`cost.total`, `cost.input_cost` and `cost.output_cost` arrive as decimal
-**strings** and stay strings. Parsing them to `number` loses precision when you
-sum many of them; use a decimal library if you need to add them up.
+Every amount (`cost.total`, `cost.input_cost`, `cost.output_cost`,
+`cost.extra_cost`, on a run, a message, a model call or a paid tool) arrives as a
+decimal **string** and stays a string. Parsing them to `number` loses precision
+when you sum many of them; use a decimal library if you need to add them up.
+
+`cost.total` of the run is the amount to bill and to show. The per-call costs are
+for display: thread titles and readable tool descriptions are written by helper
+models that are not in them, so costs summed over a thread can land a few cents
+below the bill.
 
 ## Versioning
 

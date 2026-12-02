@@ -17,7 +17,7 @@ import { Cominty, type Message, type MessageParams } from '@cominty-ai/sdk'
 - [`client.agents`](#clientagents) — [`list`](#agentslistoptions) · [`listModels`](#agentslistmodelsoptions) · [`get`](#agentsgetagentid-options) · [`create`](#agentscreateparams) · [`update`](#agentsupdateagentid-params) · [`setModels`](#agentssetmodelsagentid-params) · [`delete`](#agentsdeleteagentid-options)
 - [`client.skills`](#clientskills) — [`list`](#skillslistoptions) · [`create`](#skillscreatefile-params) · [`update`](#skillsupdateskillid-params) · [`uploadVersion`](#skillsuploadversionskillid-file-options) · [`delete`](#skillsdeleteskillid-options)
 - [`client.documents`](#clientdocuments) · [`client.mcp`](#clientmcp)
-- [Data types](#data-types) — [`Message`](#message) · [`Thread`](#thread-and-threadsummary) · [`Question`](#question) · [`ConversationFile`](#conversationfile) · [`MemoryFile`](#memoryfile-and-memoryfilesummary) · [`Source`](#source-and-sourcefile) · [`AgentDetail`](#agentdetail-and-agentsummary) · [`Skill`](#skill) · [`DocumentMetadata`](#documentmetadata) · [`McpServer`](#mcpserver)
+- [Data types](#data-types) — [`Message`](#message) · [`MessageCost`](#messagecost) · [`Thread`](#thread-and-threadsummary) · [`Question`](#question) · [`ConversationFile`](#conversationfile) · [`MemoryFile`](#memoryfile-and-memoryfilesummary) · [`Source`](#source-and-sourcefile) · [`AgentDetail`](#agentdetail-and-agentsummary) · [`Skill`](#skill) · [`DocumentMetadata`](#documentmetadata) · [`McpServer`](#mcpserver)
 - [Events](#events)
 - [Errors](#errors)
 - [Helpers and constants](#helpers-and-constants)
@@ -899,7 +899,27 @@ here, and they are preserved on the object.
 | `questions` | `Question[] \| null` | Clarifying questions, if the agent asked any |
 | `files` | `ConversationFile[]` | Files attached to or produced by the message |
 | `structured_output` | `Record<string, unknown> \| null` | Structured output, for agents that produce it |
-| `events` | `Record<string, unknown>[] \| null` | The raw stored event log — not the typed stream events |
+| `events` | `Record<string, unknown>[] \| null` | The stored event log: the events the stream carried, with their costs, arguments and outputs. Left loose: cast one to `AnyEvent` to read it typed |
+| `duration_ms` | `number \| null` | How long the agent ran. `null` while running, when failed, and on messages created before this field existed |
+| `cost` | `MessageCost \| null` | What the run cost. `null` in the same cases as `duration_ms` |
+
+A cancelled run is billed, and gets its `cost` and `duration_ms` once the run
+has stopped: read the thread again a few seconds after `chat.cancel`.
+
+### `MessageCost`
+
+Amounts are decimal strings.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `total` | `string` | The run's cost: the amount to bill and to show |
+| `input_cost` | `string \| null` | |
+| `output_cost` | `string \| null` | |
+| `extra_cost` | `string \| null` | Paid tool costs. `null` when no paid tool ran |
+| `input_tokens` | `number \| null` | Input tokens, cache reads and writes included |
+| `cache_read_tokens` | `number \| null` | |
+| `cache_write_tokens` | `number \| null` | `null` on messages created before this field existed |
+| `output_tokens` | `number \| null` | |
 
 ### `Thread` and `ThreadSummary`
 
@@ -1058,6 +1078,7 @@ Described in full in the
 
 `KnownEvent` is the union of the first seven; `AnyEvent` is
 `KnownEvent | UnknownEvent`. Supporting types: `EventStatus`, `Cost`,
+`LlmCallCost`, `ToolCallCost`, `CostBreakdownItem`, `TruncationMeta`,
 `AgentFile`.
 
 ---
