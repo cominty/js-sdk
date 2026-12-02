@@ -48,6 +48,45 @@ export interface AgentFile {
     mimetype: string
 }
 
+/** One item of a paid tool's cost. */
+export interface CostBreakdownItem {
+    /** `media`, `tool`, `compute` or `service` today. The API can add categories. */
+    category: string
+    provider: string
+    resource: string
+    /** A decimal string. */
+    amount: string
+    quantity?: string | null
+    unit?: string | null
+    model_or_tier?: string | null
+}
+
+/** What one paid tool call cost (image, video and music generation). */
+export interface ToolCallCost {
+    /** A decimal string. */
+    total: string
+    breakdown?: CostBreakdownItem[]
+}
+
+/**
+ * What one model call cost, for display. Bill the run's own `cost.total`, on the
+ * `result` event and the final message, instead of adding these up.
+ */
+export interface LlmCallCost {
+    /**
+     * `true` when the call could not be priced. The costs are then `0`: do not
+     * read them as a free call.
+     */
+    failed?: boolean
+    input_tokens: number
+    cache_read_tokens: number
+    cache_write_tokens: number
+    output_tokens: number
+    input_cost: string
+    output_cost: string
+    total: string
+}
+
 /**
  * What the run cost.
  *
@@ -58,11 +97,43 @@ export interface AgentFile {
 export interface Cost {
     failed: boolean
     input_tokens: number
+    /** @deprecated Same value as `cache_read_tokens`. Read that field instead. */
     cached_tokens: number
+    /** Absent on events written by an older worker. */
+    cache_read_tokens?: number | null
+    /** Absent on events written by an older worker. */
+    cache_write_tokens?: number | null
     output_tokens: number
     input_cost: string
     output_cost: string
+    /** Sum of the paid tool costs. `null` when no paid tool ran. */
+    extra_cost?: string | null
+    /** Items of the paid tool costs. `null` when no paid tool ran. */
+    extra_breakdown?: CostBreakdownItem[] | null
+    /** All-in run cost: input, output and extras. The amount to bill and to show. */
     total: string
+}
+
+/**
+ * Why and how much one value of a tool call's `arguments` was cut. It sits under
+ * `_cmt_meta` in `data.meta_arguments`, at the same path as the value it describes.
+ */
+export interface TruncationMeta {
+    truncated: boolean
+    /** The API can add reasons. */
+    reason:
+        | 'max_string_len'
+        | 'max_breadth'
+        | 'max_size'
+        | 'max_depth'
+        | 'cyclic_reference'
+        | (string & {})
+    /** The type of the value that was cut, e.g. `'string'`. */
+    type?: string
+    original_len?: number
+    /** What was kept, the closing `...` included. */
+    kept_len?: number
+    [key: string]: unknown
 }
 
 /** The run is queued, waiting for a worker. */
@@ -83,25 +154,76 @@ export interface UploadingFileEvent extends EventBase {
 /** An LLM call. `data.model` is the model that served it. */
 export interface LlmEvent extends EventBase {
     name: 'llm'
-    data: { description: string; model: string; error?: string }
+    data: {
+        /** Bounded by the server. See `truncated`. */
+        description: string
+        model: string
+        error?: string
+        /**
+         * `true` when `description` was cut. Only sent on `success`; missing, on
+         * events written before this field existed, means `false`.
+         */
+        truncated?: boolean
+        /**
+         * What this model call cost. Only on `success`, and absent when the
+         * provider reported no usage.
+         */
+        cost?: LlmCallCost | null
+    }
 }
 
 /** A human-readable progress note from the agent. */
 export interface IntermediaryUpdateEvent extends EventBase {
     name: 'intermediary_update'
-    data: { message: string }
+    data: {
+        /** Bounded by the server. See `truncated`. */
+        message: string
+        /** `true` when `message` was cut. Missing means `false`. */
+        truncated?: boolean
+    }
 }
 
-/** A tool call. `status` discriminates the phase. */
+/**
+ * A tool call. `status` discriminates the phase: `running` carries what the tool
+ * received, `success` what it returned.
+ *
+ * The agent always works on the full content. Only the copy sent to you is
+ * bounded, and every cut is flagged: rely on `truncated` and `meta_arguments`,
+ * not on the server's limits, which can change.
+ */
 export interface ToolCallEvent extends EventBase {
     name: 'tool_call'
     data: {
         name: string
         description: string
-        /** Present when `status === 'success'`. */
+        /**
+         * What the tool received, bounded. Present when `status === 'running'`.
+         * Always valid JSON, cut or not.
+         */
+        arguments?: Record<string, unknown> | null
+        /**
+         * `true` when `arguments` (`running`) or `message` (`success`) was cut.
+         * Missing, on events written before this field existed, means `false`.
+         */
+        truncated?: boolean
+        /**
+         * Describes every cut in `arguments`: it mirrors the cut values, each one
+         * holding a `_cmt_meta` object ({@link TruncationMeta}). Only when
+         * `truncated` is `true`.
+         */
+        meta_arguments?: Record<string, unknown> | null
+        /**
+         * The tool's output, bounded. Present when `status === 'success'`. A
+         * command that exits with a non-zero code is a success, with its output here.
+         */
         message?: string
-        /** Present when `status` is `'failed'` or `'error'`. */
+        /**
+         * Present when `status` is `'failed'` or `'error'`, for a tool that raised.
+         * Always `"Unexpected error while running the tool"`.
+         */
         error?: string
+        /** Present on `success` and `error`, for paid tools only. */
+        cost?: ToolCallCost | null
     }
 }
 
@@ -120,6 +242,8 @@ export interface ResultEvent extends EventBase {
         /** Agent-specific: `agent.planner` -> `{ canvas }`; `agent.hive` -> null. */
         metadata?: Record<string, unknown> | null
         cost: Cost
+        /** How long the agent ran, in milliseconds. Absent when served by an older worker. */
+        duration_ms?: number | null
     }
 }
 

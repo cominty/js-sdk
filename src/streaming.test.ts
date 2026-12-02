@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Cominty } from './client.ts'
 import { APIConnectionError, SDKError, StreamInterrupted } from './errors.ts'
-import type { AnyEvent } from './events.ts'
+import { type AnyEvent, isKnownEvent, type TruncationMeta } from './events.ts'
 import {
     AGENT_ID,
     assistantMessage,
@@ -206,6 +206,114 @@ describe('AssistantRun', () => {
         const fetch = mockFetch([streamResponse([`${JSON.stringify(assistantMessage())}\n`])])
         const run = client(fetch).chat.stream(MESSAGE_ID)
         expect(await run.questions()).toEqual([])
+    })
+
+    it('carries costs, tool inputs and outputs, and what was cut from them', async () => {
+        const llmCost = {
+            input_tokens: 15455,
+            cache_read_tokens: 0,
+            cache_write_tokens: 15445,
+            output_tokens: 282,
+            input_cost: '0.01931625',
+            output_cost: '0.00141',
+            total: '0.02072625',
+        }
+        const runCost = {
+            input_tokens: 64110,
+            cache_read_tokens: 47069,
+            cache_write_tokens: 15979,
+            input_cost: '0.02491625',
+            output_tokens: 485,
+            output_cost: '0.0023034',
+            extra_cost: null,
+            total: '0.02721965',
+        }
+        const fetch = mockFetch([
+            streamResponse([
+                eventLine('llm', {
+                    status: 'success',
+                    data: {
+                        description: 'I will write the file first.',
+                        model: 'Claude Haiku 4.5',
+                        truncated: false,
+                        cost: llmCost,
+                    },
+                }),
+                eventLine('tool_call', {
+                    id: '1718000000001-0',
+                    correlation_id: 2,
+                    data: {
+                        name: 'write_file',
+                        description: 'Write the file',
+                        arguments: { path: '/home/cominty/a.txt', content: 'hello h...' },
+                        truncated: true,
+                        meta_arguments: {
+                            content: {
+                                _cmt_meta: {
+                                    truncated: true,
+                                    reason: 'max_string_len',
+                                    type: 'string',
+                                    original_len: 443,
+                                    kept_len: 200,
+                                },
+                            },
+                        },
+                    },
+                }),
+                eventLine('tool_call', {
+                    id: '1718000000002-0',
+                    correlation_id: 2,
+                    status: 'success',
+                    data: { name: 'write_file', message: 'Wrote 443 characters', truncated: false },
+                }),
+                // An event stored before the flags existed has none of the new fields.
+                eventLine('tool_call', {
+                    id: '1718000000003-0',
+                    correlation_id: 3,
+                    status: 'success',
+                    data: { name: 'execute', message: 'execute run succeeded' },
+                }),
+                eventLine('result', {
+                    id: '1718000000004-0',
+                    status: 'success',
+                    data: { reply: 'Done.', files: [], cost: runCost, duration_ms: 12729 },
+                }),
+                `${JSON.stringify(assistantMessage({ cost: runCost, duration_ms: 12729 }))}\n`,
+            ]),
+        ])
+        const run = client(fetch).chat.stream(MESSAGE_ID)
+
+        const seen: string[] = []
+        for await (const event of run) {
+            if (!isKnownEvent(event)) continue
+            if (event.name === 'llm') seen.push(`llm ${event.data.cost?.total}`)
+            if (event.name === 'tool_call' && event.status === 'running') {
+                const cut = event.data.meta_arguments?.content as { _cmt_meta: TruncationMeta }
+                seen.push(
+                    `in ${event.data.arguments?.path} ${event.data.truncated} ` +
+                        `${cut._cmt_meta.reason} ${cut._cmt_meta.original_len}`,
+                )
+            }
+            if (event.name === 'tool_call' && event.status === 'success') {
+                seen.push(`out ${event.data.message} ${event.data.truncated ?? false}`)
+            }
+            if (event.name === 'result') {
+                seen.push(`run ${event.data.cost.total} ${event.data.duration_ms}`)
+            }
+        }
+
+        expect(seen).toEqual([
+            'llm 0.02072625',
+            'in /home/cominty/a.txt true max_string_len 443',
+            'out Wrote 443 characters false',
+            'out execute run succeeded false',
+            'run 0.02721965 12729',
+        ])
+        const message = await run.result()
+        // Amounts stay the decimal strings the wire sent.
+        expect(message.cost?.total).toBe('0.02721965')
+        expect(message.cost?.extra_cost).toBeNull()
+        expect(message.duration_ms).toBe(12729)
     })
 
     it('refuses to hand back a result after a partial consume', async () => {

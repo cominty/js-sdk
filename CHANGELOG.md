@@ -9,6 +9,29 @@ are always called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+Ports the Python SDK 1.3.0: costs, tool inputs and outputs, and truncation
+flags, in the stream and on the thread. Types only: nothing changes at runtime.
+
+- Cost per model call: `LlmEvent.data.cost` (`LlmCallCost`), on success. Paid
+  tools (image, video, music) carry `ToolCallEvent.data.cost` (`ToolCallCost`,
+  with a `CostBreakdownItem[]` breakdown).
+- Tool inputs and outputs: `ToolCallEvent.data.arguments` while `running`, and
+  the tool's real output in `data.message` on `success`.
+- Truncation flags. The server bounds what it streams, never what the agent
+  sees: `data.truncated` on `llm`, `intermediary_update` and `tool_call` events,
+  and `ToolCallEvent.data.meta_arguments`, which describes each cut in a
+  `_cmt_meta` object (`TruncationMeta`). A missing `truncated` means `false`.
+- `Message.cost` (`MessageCost`) and `Message.duration_ms`: the cost and the
+  duration of the run, kept on the thread. `ResultEvent.data.duration_ms`.
+- `Cost` gains `cache_read_tokens`, `cache_write_tokens`, `extra_cost` and
+  `extra_breakdown`.
+
+### Deprecated
+
+- `Cost.cached_tokens`: read `cache_read_tokens`, which holds the same value.
+
 ## [0.4.0] - 2026-11-04
 
 ### Added

@@ -104,6 +104,26 @@ export interface ConversationFile {
     url: string
 }
 
+/**
+ * What an assistant message's run cost. Amounts are decimal **strings**: keep
+ * them as strings, or use a decimal library to add them up.
+ */
+export interface MessageCost {
+    /** Input tokens, cache reads and writes included. */
+    input_tokens?: number | null
+    cache_read_tokens?: number | null
+    /** `null` on messages created before this field existed. */
+    cache_write_tokens?: number | null
+    input_cost?: string | null
+    output_tokens?: number | null
+    output_cost?: string | null
+    /** Paid tool costs. `null` when no paid tool ran. */
+    extra_cost?: string | null
+    /** The run's cost: the amount to bill and to show. */
+    total: string
+    [key: string]: unknown
+}
+
 export interface Message {
     id: string
     thread_id: string
@@ -112,10 +132,21 @@ export interface Message {
     questions: Question[] | null
     live: boolean
     status: MessageStatus
-    /** Raw persisted event log — not the typed stream events. */
+    /**
+     * The persisted event log: the events the stream carried, with their costs,
+     * arguments and outputs. Left loose; cast one to `AnyEvent` to read it typed.
+     */
     events: Record<string, unknown>[] | null
     structured_output: Record<string, unknown> | null
     files: ConversationFile[]
+    /**
+     * How long the agent ran, in milliseconds. `null` for a running or failed
+     * message, for one created before this field existed, and for a cancelled run
+     * until the run stops: read the thread again a few seconds after cancelling.
+     */
+    duration_ms?: number | null
+    /** What the run cost. `null` in the same cases as `duration_ms`. */
+    cost?: MessageCost | null
     [key: string]: unknown
 }
 
