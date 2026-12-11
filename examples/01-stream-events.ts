@@ -1,10 +1,10 @@
 /**
- * Stream an agent's progress live.
+ * Stream an agent's progress, and its reply as it is written.
  *
  *   node examples/01-stream-events.ts
  */
 
-import { isKnownEvent } from '../src/index.ts'
+import { isKnownEvent, LiveReply } from '../src/index.ts'
 import { AGENT_ID, makeClient } from './_shared.ts'
 
 const client = makeClient()
@@ -12,9 +12,15 @@ const client = makeClient()
 const run = await client.chat.start({
     agentId: AGENT_ID,
     message: 'Research the history of the espresso machine and summarise it in three lines.',
+    // Also stream the reply as `text_delta` events while the model writes it.
+    textDeltas: true,
 })
 
+// Rebuilds the reply of the model call in progress from the text_delta events.
+const live = new LiveReply()
+
 for await (const event of run) {
+    live.apply(event)
     // Removes the forward-compat UnknownEvent member, so the switch below narrows
     // to each event's real `data` type.
     if (!isKnownEvent(event)) {
@@ -46,6 +52,9 @@ for await (const event of run) {
             }
             if (event.data.truncated) console.log('         (truncated)')
             break
+        case 'text_delta':
+            console.log(`writing  ${live.text.slice(-60).replaceAll('\n', ' ')}`)
+            break
         case 'intermediary_update':
             console.log(`note     ${event.data.message}`)
             break
@@ -59,5 +68,6 @@ for await (const event of run) {
     }
 }
 
+// The final reply is the message, not the live text.
 console.log(`\n${await run.text()}`)
 client.close()

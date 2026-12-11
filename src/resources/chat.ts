@@ -51,7 +51,11 @@ export class ChatResource {
             signal: params.signal,
         })
         const reply = liveAssistantMessage(thread)
-        return new StartedChat(this.#transport, reply.id, { thread, signal: params.signal })
+        return new StartedChat(this.#transport, reply.id, {
+            thread,
+            signal: params.signal,
+            textDeltas: params.textDeltas,
+        })
     }
 
     /**
@@ -78,18 +82,22 @@ export class ChatResource {
             `/chat/${encodeURIComponent(threadId)}`,
             { json: body, signal: params.signal },
         )
-        return new AssistantRun(this.#transport, reply.id, { signal: params.signal })
+        return new AssistantRun(this.#transport, reply.id, {
+            signal: params.signal,
+            textDeltas: params.textDeltas,
+        })
     }
 
     /**
      * Stream an assistant message by id — no I/O until the run is consumed.
      *
      * Useful for reattaching to a run already in flight, or resuming one whose
-     * stream dropped: pass the last event id you processed.
+     * stream dropped: pass the last event id you processed. Pass `textDeltas: true`
+     * to receive `text_delta` events; deltas already seen are skipped on resume.
      */
     stream(
         messageId: string,
-        options: { lastEventId?: string; signal?: AbortSignal } = {},
+        options: { lastEventId?: string; signal?: AbortSignal; textDeltas?: boolean } = {},
     ): AssistantRun {
         return new AssistantRun(this.#transport, messageId, options)
     }

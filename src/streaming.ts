@@ -11,7 +11,7 @@
  * deliberately does not have.
  */
 
-import { type AnyEvent, parseEvent } from './events.ts'
+import { type AnyEvent, isFailureStatus, isKnownEvent, parseEvent } from './events.ts'
 import { SDKError, StreamInterrupted } from './errors.ts'
 import type { Message, Question, Thread } from './models/chat.ts'
 import type { Transport } from './transport.ts'
@@ -22,6 +22,8 @@ export interface AssistantRunInit {
     thread?: Thread
     lastEventId?: string
     signal?: AbortSignal
+    /** Ask the server for `text_delta` events. */
+    textDeltas?: boolean
 }
 
 /**
@@ -35,6 +37,7 @@ export class AssistantRun implements AsyncIterable<AnyEvent> {
     readonly #transport: Transport
     readonly #messageId: string
     readonly #signal: AbortSignal | undefined
+    readonly #textDeltas: boolean
     protected _thread: Thread | undefined
 
     #lastEventId: string | undefined
@@ -48,6 +51,7 @@ export class AssistantRun implements AsyncIterable<AnyEvent> {
         this._thread = init.thread
         this.#lastEventId = init.lastEventId
         this.#signal = init.signal
+        this.#textDeltas = init.textDeltas ?? false
     }
 
     /** The id of the assistant message being streamed. */
@@ -97,6 +101,7 @@ export class AssistantRun implements AsyncIterable<AnyEvent> {
         for await (const obj of this.#transport.streamLines('GET', path, {
             headers,
             signal: this.#signal,
+            params: this.#textDeltas ? { text_deltas: 'true' } : undefined,
         })) {
             if (SHUTDOWN_KEY in obj) {
                 const partial = obj.partial as Message
@@ -177,5 +182,51 @@ export class StartedChat extends AssistantRun {
             throw new SDKError('StartedChat was constructed without a thread')
         }
         return this._thread
+    }
+}
+
+/**
+ * The reply as it is being written, rebuilt from `text_delta` events.
+ *
+ * Feed it every event of a run, started with `textDeltas: true`: `text` is the
+ * reply of the model call in progress, or `''` when there is none. Text of a call
+ * that failed, or written before a tool call, is dropped. When the run ends, show
+ * `Message.content` and not this text.
+ *
+ * ```ts
+ * const live = new LiveReply()
+ * for await (const event of run) {
+ *     live.apply(event)
+ *     process.stdout.write(`\r${live.text}`)
+ * }
+ * ```
+ */
+export class LiveReply {
+    #call = -1
+    #text: string | null = null
+
+    apply(event: AnyEvent): void {
+        if (!isKnownEvent(event)) return
+        const id = event.correlation_id
+        if (event.name === 'text_delta') {
+            if (id > this.#call) {
+                this.#call = id
+                this.#text = event.data.text
+            } else if (id === this.#call && this.#text !== null) {
+                this.#text += event.data.text
+            }
+        } else if (
+            (event.name === 'intermediary_update' ||
+                (event.name === 'llm' && isFailureStatus(event.status))) &&
+            id >= this.#call
+        ) {
+            this.#call = id
+            this.#text = null
+        }
+    }
+
+    /** The live text, or `''` when there is none. */
+    get text(): string {
+        return this.#text ?? ''
     }
 }

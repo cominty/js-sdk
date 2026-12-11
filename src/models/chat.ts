@@ -206,6 +206,12 @@ export interface MessageParams {
      * Leave it out to use the server default.
      */
     maxSteps?: number
+    /**
+     * Stream the reply as `text_delta` events while the model writes it. Off by
+     * default: the stream then carries progress events only. Read the text with
+     * `LiveReply`.
+     */
+    textDeltas?: boolean
     /** Abort the request. */
     signal?: AbortSignal
 }

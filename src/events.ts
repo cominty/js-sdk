@@ -1,9 +1,10 @@
 /**
  * Typed events emitted by `GET /chat/messages/{message_id}/stream`.
  *
- * The chat stream is **progress streaming, not token streaming** — there is no
- * text-delta event. The assistant's reply arrives whole, once, inside the
- * `result` event (`data.reply`) and again in the terminal message snapshot.
+ * The chat stream carries progress events, plus `text_delta` chunks of the reply
+ * as the model writes it when you ask for them (`textDeltas: true`). The final
+ * reply arrives whole inside the `result` event (`data.reply`) and again in the
+ * terminal message snapshot.
  *
  * Narrow with `event.name` — TypeScript discriminates the union natively, so
  * there is no equivalent of Python's `isinstance` checks. Guard with
@@ -184,6 +185,24 @@ export interface IntermediaryUpdateEvent extends EventBase {
 }
 
 /**
+ * A chunk of the reply as the model writes it. Only sent when you pass
+ * `textDeltas: true`; read the text so far with `LiveReply`.
+ *
+ * `correlation_id` is the one of the `llm` event of the model call the text comes
+ * from, and deltas arrive before that call's `llm` success or error. The text of a
+ * call that failed, or written before a tool call, is not part of the final reply:
+ * the reply is `Message.content`. Deltas are never stored in `Message.events`, and
+ * their `status` is always `running`.
+ */
+export interface TextDeltaEvent extends EventBase {
+    name: 'text_delta'
+    data: {
+        /** The next piece of text. */
+        text: string
+    }
+}
+
+/**
  * A tool call. `status` discriminates the phase: `running` carries what the tool
  * received, `success` what it returned.
  *
@@ -265,6 +284,7 @@ export type KnownEvent =
     | UploadingFileEvent
     | LlmEvent
     | IntermediaryUpdateEvent
+    | TextDeltaEvent
     | ToolCallEvent
     | ResultEvent
 
@@ -276,6 +296,7 @@ const KNOWN_NAMES = new Set([
     'uploading_file',
     'llm',
     'intermediary_update',
+    'text_delta',
     'tool_call',
     'result',
 ])

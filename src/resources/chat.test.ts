@@ -19,6 +19,7 @@ import {
     MESSAGE_ID,
     mockFetch,
     stalledResponse,
+    streamResponse,
     startedThread,
     THREAD_ID,
     USER_ID,
@@ -819,5 +820,64 @@ describe('chat.downloadFile', () => {
         expect(error).toBeInstanceOf(PermissionError)
         expect((error as APIError).message).toBe('AccessDenied: Request has expired')
         expect((error as Error).message).not.toContain('secret')
+    })
+})
+
+describe('textDeltas', () => {
+    const streamUrl = () => `/chat/messages/${MESSAGE_ID}/stream`
+    const done = `${JSON.stringify(assistantMessage())}\n`
+
+    async function streamedQuery(fetch: ReturnType<typeof mockFetch>) {
+        const call = fetch.calls.at(-1)!
+        expect(new URL(call.url).pathname).toBe(streamUrl())
+        return new URL(call.url).searchParams.get('text_deltas')
+    }
+
+    it('start asks the stream for text_deltas=true, and keeps it out of the POST body', async () => {
+        const fetch = mockFetch([jsonResponse(startedThread()), streamResponse([done])])
+        const run = await client(fetch).chat.start({
+            agentId: AGENT_ID,
+            message: 'Hello',
+            textDeltas: true,
+        })
+        expect(fetch.calls[0]!.body).toEqual({
+            message: { content: 'Hello' },
+            options: { agent_id: AGENT_ID, user_id: USER_ID },
+        })
+        await run.text()
+        expect(await streamedQuery(fetch)).toBe('true')
+    })
+
+    it('send asks the stream for text_deltas=true', async () => {
+        const fetch = mockFetch([jsonResponse(assistantMessage()), streamResponse([done])])
+        const run = await client(fetch).chat.send(THREAD_ID, {
+            agentId: AGENT_ID,
+            message: 'Again',
+            textDeltas: true,
+        })
+        await run.text()
+        expect(await streamedQuery(fetch)).toBe('true')
+    })
+
+    it('stream asks for text_deltas=true', async () => {
+        const fetch = mockFetch([streamResponse([done])])
+        await client(fetch).chat.stream(MESSAGE_ID, { textDeltas: true }).text()
+        expect(await streamedQuery(fetch)).toBe('true')
+    })
+
+    it('leaves the query out when off or absent', async () => {
+        const fetch = mockFetch([
+            jsonResponse(startedThread()),
+            streamResponse([done]),
+            jsonResponse(assistantMessage()),
+            streamResponse([done]),
+        ])
+        const c = client(fetch)
+        await (await c.chat.start({ agentId: AGENT_ID, message: 'Hello' })).text()
+        expect(await streamedQuery(fetch)).toBeNull()
+        await (
+            await c.chat.send(THREAD_ID, { agentId: AGENT_ID, message: 'Hi', textDeltas: false })
+        ).text()
+        expect(await streamedQuery(fetch)).toBeNull()
     })
 })

@@ -169,9 +169,10 @@ them a few seconds after `chat.cancel`: read the thread again to see them. They
 are kept on the thread, so `client.threads.get` gives them back later, along
 with each message's `events`.
 
-> This is **progress streaming, not token streaming** — there is no text-delta
-> event. The reply arrives whole, once, in the `result` event and again in the
-> terminal message.
+> By default the stream is progress only. Pass `textDeltas: true` to `chat.start`,
+> `chat.send` or `chat.stream` to also get `text_delta` events as the model writes
+> the reply, and feed every event to a `LiveReply` to read the text so far
+> (`live.text`). The final reply is still the terminal message.
 
 > A run's stream is single-use: iterate it **or** await its result. The result is
 > cached, so calling `text()` after iterating is free.

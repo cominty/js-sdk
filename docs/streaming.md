@@ -28,9 +28,11 @@ A run's stream carries two kinds of things:
 Iterating a run yields the events. The final message is captured for you and
 returned by `run.result()`.
 
-> **This is progress streaming, not token streaming.** There is no text-delta
-> event. The reply arrives whole in the `result` event (`event.data.reply`) and
-> again in the final message (`message.content`).
+> **By default the stream is progress only.** Pass `textDeltas: true` to also get
+> `text_delta` events with the reply as the model writes it (see
+> [Streaming the reply](#streaming-the-reply)). The final reply arrives whole in
+> the `result` event (`event.data.reply`) and again in the final message
+> (`message.content`).
 
 ## Consuming a run
 
@@ -66,6 +68,38 @@ If you stopped early and still want the message, fetch the thread with
 `client.threads.get(threadId)`, or reattach with
 [`client.chat.stream`](#resuming-a-dropped-stream).
 
+## Streaming the reply
+
+Pass `textDeltas: true` to `chat.start`, `chat.send` or `chat.stream` and the
+stream also carries `text_delta` events, at most one every 250 ms per model call.
+Rebuild the text so far with `LiveReply`:
+
+```ts
+import { LiveReply } from '@cominty-ai/sdk'
+
+const run = await client.chat.start({ agentId, message: 'Summarize our Q3 report.', textDeltas: true })
+const live = new LiveReply()
+
+for await (const event of run) {
+    live.apply(event)
+    if (event.name === 'text_delta') render(live.text)
+}
+
+const message = await run.result() // show message.content, not live.text
+```
+
+`live.text` is the text of the model call being written, `''` while nothing is.
+Not every delta ends up in the reply: a model call can fail after it started
+writing (its `llm` event ends in `error`), and a model can write a few words
+before it calls a tool (they close as an `intermediary_update`). `LiveReply`
+drops that text and starts over with each new model call. When the run ends,
+show `Message.content`: that is the reply.
+
+A delta has the `correlation_id` of its model call's `llm` event and arrives
+before that event's success or error. Deltas are never stored, so a finished
+message has none in `Message.events`. Resuming with `lastEventId` skips the
+deltas already seen.
+
 ## Event reference
 
 Every event has these fields:
@@ -90,6 +124,7 @@ final status, both sharing a `correlation_id`. Use `isTerminalStatus(status)` an
 | `llm` | An LLM call | `description`, `model`, `error?`; on success `truncated?`, `cost?` |
 | `tool_call` | A tool call | `name`, `description`, `truncated?`; `arguments?`, `meta_arguments?` (while running); `message?` (on success); `error?` (on failure); `cost?` (paid tools) |
 | `intermediary_update` | A human-readable progress note from the agent | `message`, `truncated?` |
+| `text_delta` | A chunk of the reply as the model writes it. Only with `textDeltas: true` | `text` |
 | `result` | The agent's answer | `reply`, `files`, `questions?`, `metadata?`, `cost`, `duration_ms?` |
 
 Two things about `result`:

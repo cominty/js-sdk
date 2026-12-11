@@ -9,6 +9,21 @@ are always called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-11
+
+### Added
+
+Ports the Python SDK 1.4.0: response streaming.
+
+- `text_delta` events (`TextDeltaEvent`, `data.text`): the reply as the model
+  writes it, at most one every 250 ms per model call. Ask for them with
+  `textDeltas: true` on `chat.start`, `chat.send` and `chat.stream`; without it
+  the stream is unchanged.
+- `LiveReply`: feed it every event with `apply(event)` and read `text`, the reply
+  of the model call in progress (`''` when there is none). Text of a failed call,
+  or written before a tool call, is dropped. Show `Message.content` when the run
+  ends.
+
 ## [0.5.0] - 2026-12-02
 
 ### Added
