@@ -122,7 +122,7 @@ final status, both sharing a `correlation_id`. Use `isTerminalStatus(status)` an
 | `setting_up_sandbox` | The execution sandbox is being provisioned | — |
 | `uploading_file` | A file is being uploaded | `filename` |
 | `llm` | An LLM call | `description`, `model`, `error?`; on success `truncated?`, `cost?` |
-| `tool_call` | A tool call | `name`, `description`, `truncated?`; `arguments?`, `meta_arguments?` (while running); `message?` (on success); `error?` (on failure); `cost?` (paid tools) |
+| `tool_call` | A tool call | `name`, `description` (deprecated, always empty), `truncated?`; `arguments?`, `meta_arguments?` (while running); `message?` (on success); `error?` (on failure); `cost?` (paid tools) |
 | `intermediary_update` | A human-readable progress note from the agent | `message`, `truncated?` |
 | `text_delta` | A chunk of the reply as the model writes it. Only with `textDeltas: true` | `text` |
 | `result` | The agent's answer | `reply`, `files`, `questions?`, `metadata?`, `cost`, `duration_ms?` |
@@ -228,9 +228,8 @@ Good to know:
   or that was created before this feature.
 - A cancelled run is billed. Read the thread again a few seconds after
   `chat.cancel` to see its cost.
-- Thread titles and readable tool descriptions are written by helper models whose
-  cost is not included. Costs summed over a thread can be a few cents below the
-  bill.
+- Thread titles are written by a helper model whose cost is not included.
+  Costs summed over a thread can be a few cents below the bill.
 - `cost.cached_tokens` is deprecated: read `cache_read_tokens`.
 
 ## Handling events you don't know about

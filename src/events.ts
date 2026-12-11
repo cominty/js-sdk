@@ -214,6 +214,7 @@ export interface ToolCallEvent extends EventBase {
     name: 'tool_call'
     data: {
         name: string
+        /** @deprecated Always empty. Label a call from `name` and `arguments`. */
         description: string
         /**
          * What the tool received, bounded. Present when `status === 'running'`.
