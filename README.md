@@ -759,9 +759,8 @@ decimal **string** and stays a string. Parsing them to `number` loses precision
 when you sum many of them; use a decimal library if you need to add them up.
 
 `cost.total` of the run is the amount to bill and to show. The per-call costs are
-for display: thread titles and readable tool descriptions are written by helper
-models that are not in them, so costs summed over a thread can land a few cents
-below the bill.
+for display: thread titles are written by a helper model that is not in them,
+so costs summed over a thread can land a few cents below the bill.
 
 ## Versioning
 
