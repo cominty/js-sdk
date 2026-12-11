@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Cominty } from './client.ts'
 import { APIConnectionError, SDKError, StreamInterrupted } from './errors.ts'
 import { type AnyEvent, isKnownEvent, type TruncationMeta } from './events.ts'
+import { LiveReply } from './streaming.ts'
 import {
     AGENT_ID,
     assistantMessage,
@@ -346,5 +347,109 @@ describe('AssistantRun', () => {
 
         expect(run.thread.id).toBeDefined()
         expect(await run.text()).toBe('Hello from the agent.')
+    })
+})
+
+describe('text deltas', () => {
+    const done = `${JSON.stringify(assistantMessage())}\n`
+
+    async function drain(fetch: ReturnType<typeof mockFetch>, textDeltas?: boolean) {
+        const run = client(fetch).chat.stream(MESSAGE_ID, { textDeltas })
+        const events: AnyEvent[] = []
+        for await (const event of run) events.push(event)
+        return events
+    }
+
+    it('asks for text_deltas=true only when on', async () => {
+        const on = mockFetch([streamResponse([done])])
+        await drain(on, true)
+        expect(new URL(on.calls[0]!.url).searchParams.get('text_deltas')).toBe('true')
+
+        for (const flag of [undefined, false]) {
+            const off = mockFetch([streamResponse([done])])
+            await drain(off, flag)
+            expect(new URL(off.calls[0]!.url).search).toBe('')
+        }
+    })
+
+    it('yields text_delta as a known event', async () => {
+        const fetch = mockFetch([
+            streamResponse([eventLine('text_delta', { data: { text: 'Hel' } }), done]),
+        ])
+        const [event] = await drain(fetch, true)
+        expect(isKnownEvent(event!)).toBe(true)
+        if (isKnownEvent(event!) && event.name === 'text_delta') {
+            expect(event.data.text).toBe('Hel')
+        }
+    })
+})
+
+describe('LiveReply', () => {
+    const delta = (id: number, text: string): AnyEvent =>
+        ({
+            id: '1-0',
+            correlation_id: id,
+            at: '2026-09-14T10:00:01Z',
+            name: 'text_delta',
+            status: 'running',
+            data: { text },
+        }) as AnyEvent
+    const other = (name: string, id: number, status = 'running'): AnyEvent =>
+        ({ id: '1-0', correlation_id: id, at: '', name, status, data: {} }) as AnyEvent
+
+    it('is empty before any delta', () => {
+        expect(new LiveReply().text).toBe('')
+    })
+
+    it('joins the deltas of one call', () => {
+        const live = new LiveReply()
+        live.apply(delta(3, 'Hel'))
+        live.apply(delta(3, 'lo'))
+        expect(live.text).toBe('Hello')
+    })
+
+    it('starts over on a new call', () => {
+        const live = new LiveReply()
+        live.apply(delta(3, 'first'))
+        live.apply(delta(5, 'second'))
+        expect(live.text).toBe('second')
+    })
+
+    it('drops a delta of an older call', () => {
+        const live = new LiveReply()
+        live.apply(delta(5, 'new'))
+        live.apply(delta(3, 'old'))
+        expect(live.text).toBe('new')
+    })
+
+    it('clears on intermediary_update, and drops a delta of the closed call', () => {
+        const live = new LiveReply()
+        live.apply(delta(3, 'before a tool'))
+        live.apply(other('intermediary_update', 3))
+        expect(live.text).toBe('')
+        live.apply(delta(3, 'late'))
+        expect(live.text).toBe('')
+        live.apply(delta(4, 'next'))
+        expect(live.text).toBe('next')
+    })
+
+    it.each(['failed', 'error'])('clears on an llm event with status %s', (status) => {
+        const live = new LiveReply()
+        live.apply(delta(3, 'doomed'))
+        live.apply(other('llm', 3, status))
+        expect(live.text).toBe('')
+        live.apply(delta(3, 'late'))
+        expect(live.text).toBe('')
+    })
+
+    it('ignores an older close, and events that do not matter', () => {
+        const live = new LiveReply()
+        live.apply(delta(5, 'kept'))
+        live.apply(other('llm', 3, 'error'))
+        live.apply(other('intermediary_update', 4))
+        live.apply(other('llm', 5, 'success'))
+        live.apply(other('tool_call', 5))
+        live.apply(other('something_new', 9))
+        expect(live.text).toBe('kept')
     })
 })

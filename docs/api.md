@@ -111,6 +111,7 @@ hold the thread id.
 | `sourceIds` | `number[]` | **Deprecated:** use `messageScope.indexedDocuments.sourceIds`. Restrict retrieval to these knowledge sources. |
 | `documentIds` | `string[]` | **Deprecated:** use `messageScope.indexedDocuments.documentIds`. Restrict retrieval to these documents. |
 | `disabledTools` | `DisablableTool[]` | **Deprecated:** turn tools off with `messageScope`. Tools to turn off for this message. |
+| `textDeltas` | `boolean` | Also stream the reply as `text_delta` events. Default `false`. See [Streaming the reply](streaming.md#streaming-the-reply). |
 | `maxSteps` | `number` | Cap on tool rounds for this message. An integer `>= 1`. See [Capping tool rounds](#capping-tool-rounds). |
 | `signal` | `AbortSignal` | Cancels the request and the run's stream. |
 
@@ -190,11 +191,15 @@ deprecated `memoryNamespace` does the same.
 ### `chat.stream(messageId, options?)`
 
 ```ts
-stream(messageId: string, options?: { lastEventId?: string; signal?: AbortSignal }): AssistantRun
+stream(
+    messageId: string,
+    options?: { lastEventId?: string; signal?: AbortSignal; textDeltas?: boolean },
+): AssistantRun
 ```
 
 Attach to an assistant message by id. Synchronous: no request is made until the
-run is consumed. Pass `lastEventId` to receive only the events after it. See
+run is consumed. Pass `lastEventId` to receive only the events after it, and
+`textDeltas: true` to also receive `text_delta` events. See
 [Resuming a dropped stream](streaming.md#resuming-a-dropped-stream).
 
 ### `chat.cancel(messageId, options?)`
@@ -359,6 +364,18 @@ non-optional `thread`.
 
 A run is single-use — see
 [Consuming a run](streaming.md#consuming-a-run) for the exact rules.
+
+### `LiveReply`
+
+Rebuilds the reply as it is written from `text_delta` events. Call
+`apply(event)` on every event of a run started with `textDeltas: true`; read
+`text` for the reply of the model call in progress, `''` when there is none. See
+[Streaming the reply](streaming.md#streaming-the-reply).
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `apply(event)` | `void` | Feed one event |
+| `text` | `string` | The live text so far |
 
 ---
 
@@ -1073,10 +1090,11 @@ Described in full in the
 | `LlmEvent` | `'llm'` |
 | `ToolCallEvent` | `'tool_call'` |
 | `IntermediaryUpdateEvent` | `'intermediary_update'` |
+| `TextDeltaEvent` | `'text_delta'` |
 | `ResultEvent` | `'result'` |
 | `UnknownEvent` | Any name this SDK version does not model |
 
-`KnownEvent` is the union of the first seven; `AnyEvent` is
+`KnownEvent` is the union of the first eight; `AnyEvent` is
 `KnownEvent | UnknownEvent`. Supporting types: `EventStatus`, `Cost`,
 `LlmCallCost`, `ToolCallCost`, `CostBreakdownItem`, `TruncationMeta`,
 `AgentFile`.

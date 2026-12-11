@@ -51,6 +51,7 @@ export {
     type LlmEvent,
     type ResultEvent,
     type SettingUpSandboxEvent,
+    type TextDeltaEvent,
     type ToolCallCost,
     type ToolCallEvent,
     type TruncationMeta,
@@ -152,7 +153,7 @@ export type {
     UpdateMemoryFileParams,
 } from './models/memory.ts'
 
-export { AssistantRun, StartedChat } from './streaming.ts'
+export { AssistantRun, LiveReply, StartedChat } from './streaming.ts'
 export type { ListThreadsParams } from './resources/threads.ts'
 export type { ChatResource } from './resources/chat.ts'
 export type { MemoryResource } from './resources/memory.ts'
