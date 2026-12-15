@@ -81,12 +81,12 @@ the packed tarball on Node 20 through 26.
 
 _For maintainers._
 
-Releases are published to npm by
+Releases are staged on npm by
 [`.github/workflows/release.yml`](.github/workflows/release.yml) when a GitHub
-release is published. It authenticates with
-[npm trusted publishing](https://docs.npmjs.com/trusted-publishers), so there is
-no npm token to store or rotate, and every release carries a provenance
-attestation.
+release is published, and go public once a maintainer approves them. It
+authenticates with [npm trusted publishing](https://docs.npmjs.com/trusted-publishers),
+so there is no npm token to store or rotate, and every release carries a
+provenance attestation.
 
 ### To cut a release
 
@@ -96,6 +96,9 @@ attestation.
 3. Commit as `release: vX.Y.Z` and merge to `main`.
 4. Create a GitHub release with the tag `vX.Y.Z` (it must match `package.json`)
    and paste the changelog entries as the notes.
+5. When the workflow is green, approve the staged version on npmjs.com
+   (avatar → **Staged Packages**) or with `npm stage approve <stage-id>`. Both
+   ask for 2FA.
 
 Tick **Set as a pre-release** to publish under the `next` dist-tag instead of
 `latest`.
