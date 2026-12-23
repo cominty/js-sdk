@@ -9,6 +9,21 @@ are always called out under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Changed
+
+- `agentId` is optional on `chat.send`. Leave it out and the thread goes on with its
+  agent, capabilities and memory. Code that passes it sends the same request, and
+  `chat.start` still requires it.
+- Another agent passed to `chat.send` takes the thread over with its own
+  capabilities and memory. The thread used to keep the ones it had. This comes with
+  the API version that makes `agent_id` optional, whichever version of this SDK you
+  use.
+- The parameters of `chat.send` have a type of their own, `SendMessageParams`.
+  `MessageParams` and `StartChatParams` are unchanged, and both are still accepted.
+  A type derived from the method, such as `Parameters<Cominty['chat']['send']>[1]`
+  or a mock typed `Cominty['chat']['send']`, now has `agentId` as
+  `string | undefined`: name `MessageParams` to read it as a `string`.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added

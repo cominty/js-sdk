@@ -8,7 +8,7 @@ import {
     PermissionError,
     SDKError,
 } from '../errors.ts'
-import type { StartChatParams } from '../models/chat.ts'
+import type { MessageParams, StartChatParams } from '../models/chat.ts'
 import { UPLOAD_MAX_BYTES } from '../models/files.ts'
 import {
     AGENT_ID,
@@ -86,6 +86,15 @@ describe('chat.start', () => {
 describe('chat.start validation', () => {
     const noCall = mockFetch([])
 
+    it('requires an agentId', async () => {
+        const noCall = mockFetch([])
+        await expect(
+            // @ts-expect-error -- only a follow-up may leave it out.
+            client(noCall).chat.start({ message: 'Hi' }),
+        ).rejects.toThrow('agentId: required, must be a non-empty string')
+        expect(noCall.calls).toHaveLength(0)
+    })
+
     it('rejects a message over the length limit before any request', async () => {
         await expect(
             client(noCall).chat.start({ agentId: AGENT_ID, message: 'x'.repeat(30_001) }),
@@ -152,6 +161,80 @@ describe('chat.send', () => {
             options: { agent_id: AGENT_ID, user_id: USER_ID },
         })
         expect(run.thread).toBeUndefined()
+    })
+
+    it('leaves agent_id out when agentId is absent or undefined', async () => {
+        const fetch = mockFetch([
+            jsonResponse(assistantMessage()),
+            jsonResponse(assistantMessage()),
+        ])
+        const c = client(fetch)
+        await c.chat.send(THREAD_ID, { message: 'Follow up' })
+        await c.chat.send(THREAD_ID, { agentId: undefined, message: 'Follow up' })
+
+        expect(fetch.calls).toHaveLength(2)
+        for (const call of fetch.calls) {
+            expect(call.body).toStrictEqual({
+                message: { content: 'Follow up' },
+                options: { user_id: USER_ID },
+            })
+        }
+    })
+
+    it('takes every other option without an agentId', async () => {
+        const fetch = mockFetch([jsonResponse(assistantMessage())])
+        await client(fetch).chat.send(THREAD_ID, {
+            message: 'Follow up',
+            fileIds: ['f1'],
+            messageScope: { mcp: { enabled: false } },
+            maxSteps: 5,
+        })
+        expect(fetch.calls[0]!.body).toStrictEqual({
+            message: { content: 'Follow up', file_ids: ['f1'], scope: { mcp: { enabled: false } } },
+            options: { user_id: USER_ID, max_steps: 5 },
+        })
+    })
+
+    it.each([
+        ['an empty string', ''],
+        ['null', null],
+        ['a number', 42],
+    ])('rejects %s as agentId, with no request sent', async (_label, value) => {
+        const noCall = mockFetch([])
+        const error = await client(noCall)
+            .chat.send(THREAD_ID, { agentId: value as string, message: 'Hi' })
+            .catch((e: unknown) => e)
+
+        expect(error).toBeInstanceOf(InvalidParams)
+        expect((error as InvalidParams).errors).toEqual([
+            {
+                param: 'agentId',
+                message: "must be a non-empty string, or left out to keep the thread's agent",
+                input: value,
+            },
+        ])
+        expect(noCall.calls).toHaveLength(0)
+    })
+
+    it('takes the MessageParams and StartChatParams an existing caller builds', async () => {
+        const params: MessageParams = { agentId: AGENT_ID, message: 'Follow up' }
+        // Still a string for whoever reads it, and still required by `start`.
+        const agentId: string = params.agentId
+        const start: StartChatParams = { ...params, agentId }
+        const fetch = mockFetch([
+            jsonResponse(assistantMessage()),
+            jsonResponse(assistantMessage()),
+        ])
+        const c = client(fetch)
+        await c.chat.send(THREAD_ID, params)
+        await c.chat.send(THREAD_ID, start)
+
+        for (const call of fetch.calls) {
+            expect(call.body).toStrictEqual({
+                message: { content: 'Follow up' },
+                options: { agent_id: AGENT_ID, user_id: USER_ID },
+            })
+        }
     })
 
     it('validates the same way start does', async () => {
@@ -337,7 +420,7 @@ describe('memoryNamespace', () => {
         expect(noCall.calls).toHaveLength(0)
     })
 
-    it('is refused by send: a thread keeps the namespace it was started with', async () => {
+    it('is refused by send: the namespace is set when the thread starts', async () => {
         const noCall = mockFetch([])
         await expect(
             client(noCall).chat.send(THREAD_ID, {
@@ -346,7 +429,7 @@ describe('memoryNamespace', () => {
                 // @ts-expect-error -- the send params do not have it: the type refuses it too.
                 memoryNamespace: 'brand-voice',
             }),
-        ).rejects.toThrow(/memoryNamespace: .*keeps the namespace it was started with/)
+        ).rejects.toThrow(/memoryNamespace: .*the namespace is set when the thread starts/)
         expect(noCall.calls).toHaveLength(0)
     })
 

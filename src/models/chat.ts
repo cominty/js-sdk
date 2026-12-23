@@ -216,18 +216,27 @@ export interface MessageParams {
     signal?: AbortSignal
 }
 
+/** The options of `chat.send`: those of {@link MessageParams}, with `agentId` optional. */
+export interface SendMessageParams extends Omit<MessageParams, 'agentId'> {
+    /**
+     * The agent that handles the thread from this message on. Leave it out to keep
+     * the thread's agent.
+     */
+    agentId?: string
+}
+
 /** `chat.start` additionally names the new thread and sets its capabilities. */
 export interface StartChatParams extends MessageParams {
     name?: string
     /**
-     * Overrides some of the agent's capabilities for this thread, frozen for its
-     * whole life: a follow-up cannot change it. Each capability you pass replaces
-     * the agent's; the others keep the agent's value. `memory` sets the thread's
-     * memory namespace. Sent as `options.capabilities`.
+     * Overrides some of the agent's capabilities for this thread, until a follow-up
+     * passes another agent. Each capability you pass replaces the agent's; the
+     * others keep the agent's value. `memory` sets the thread's memory namespace.
+     * Sent as `options.capabilities`.
      */
     threadCapabilities?: AgentCapabilities
     /**
-     * The memory namespace the thread reads and writes, fixed for its whole life.
+     * The memory namespace the thread reads and writes, set when it starts.
      * Max 128 characters. Leave it out and the thread has no memory, unless the
      * agent has a namespace of its own.
      *
@@ -256,7 +265,7 @@ interface ChatBody {
         scope?: Record<string, unknown>
     }
     options: {
-        agent_id: string
+        agent_id?: string
         user_id: string
         max_steps?: number
         memory_namespace?: string
@@ -271,14 +280,25 @@ interface ChatBody {
  * to every request, exactly as in the Python SDK.
  */
 export function buildChatBody(
-    params: StartChatParams,
+    params: SendMessageParams & Omit<StartChatParams, keyof MessageParams>,
     userId: string,
     context: 'chat.start' | 'chat.send',
 ): ChatBody {
     const errors: InvalidParam[] = []
 
-    if (typeof params.agentId !== 'string' || params.agentId.length === 0) {
-        errors.push({ param: 'agentId', message: 'required, must be a non-empty string' })
+    if (context === 'chat.start') {
+        if (typeof params.agentId !== 'string' || params.agentId.length === 0) {
+            errors.push({ param: 'agentId', message: 'required, must be a non-empty string' })
+        }
+    } else if (
+        params.agentId !== undefined &&
+        (typeof params.agentId !== 'string' || params.agentId.length === 0)
+    ) {
+        errors.push({
+            param: 'agentId',
+            message: "must be a non-empty string, or left out to keep the thread's agent",
+            input: params.agentId,
+        })
     }
     if (typeof params.message !== 'string') {
         errors.push({
@@ -361,8 +381,8 @@ export function buildChatBody(
         errors.push({
             param: 'memoryNamespace',
             message:
-                'not accepted on a follow-up. A thread keeps the namespace it was started ' +
-                'with: leave it out, or start a new thread to use another',
+                'not accepted on a follow-up: the namespace is set when the thread starts. ' +
+                'Leave it out, or start a new thread to use another',
         })
     }
 
@@ -384,8 +404,8 @@ export function buildChatBody(
         errors.push({
             param: 'threadCapabilities',
             message:
-                'not accepted on a follow-up: a thread keeps the capabilities it was started ' +
-                'with. Narrow them for this message with messageScope instead',
+                'not accepted on a follow-up: capabilities are set when the thread starts. ' +
+                'Narrow them for this message with messageScope instead',
         })
     }
 
@@ -411,7 +431,10 @@ export function buildChatBody(
     if (params.disabledTools !== undefined) message.disabled_tools = params.disabledTools
     if (scope !== undefined) message.scope = scope
 
-    const options: ChatBody['options'] = { agent_id: params.agentId, user_id: userId }
+    const options: ChatBody['options'] =
+        params.agentId === undefined
+            ? { user_id: userId }
+            : { agent_id: params.agentId, user_id: userId }
     if (params.maxSteps !== undefined) options.max_steps = params.maxSteps
     if (params.memoryNamespace !== undefined) options.memory_namespace = params.memoryNamespace
     if (capabilities !== undefined) options.capabilities = capabilities

@@ -22,6 +22,6 @@ if (questions.length === 0) {
 
     // The answer is just the next message — a chosen option, or free text.
     const answer = questions[0]?.options[0] ?? 'Tomorrow at 10am'
-    const reply = await client.chat.send(run.thread.id, { agentId: AGENT_ID, message: answer })
+    const reply = await client.chat.send(run.thread.id, { message: answer })
     console.log(`\nA: ${answer}\n${await reply.text()}`)
 }

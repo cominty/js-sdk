@@ -168,8 +168,8 @@ try {
 Each entry has `param`, `message` and, where useful, the offending `input`.
 
 Some values are refused here because the API would not complain about them:
-`memoryNamespace` on `chat.send` (the API ignores it — a thread keeps the
-namespace it was started with) and a `null` `content` or `purpose` on
+`memoryNamespace` on `chat.send` (the API ignores it — the namespace is
+set when the thread starts) and a `null` `content` or `purpose` on
 `memory.update` (the API ignores it and still answers 200). Others are refused
 here because the API would answer 422 anyway: `threadCapabilities` on
 `chat.send`, and `messageScope` together with the deprecated `sourceIds`,
