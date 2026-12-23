@@ -22,7 +22,6 @@ console.log(`status: ${message.status}\n${message.content}\n`)
 
 // The cap is per message. Pass it again, or the server default applies.
 const reply = await client.chat.send(run.thread.id, {
-    agentId: AGENT_ID,
     message: 'Yes, continue.',
     maxSteps: 10,
 })

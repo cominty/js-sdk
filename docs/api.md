@@ -91,20 +91,25 @@ console.log(run.thread.id, await run.text())
 ### `chat.send(threadId, params)`
 
 ```ts
-send(threadId: string, params: MessageParams): Promise<AssistantRun>
+send(threadId: string, params: SendMessageParams): Promise<AssistantRun>
 ```
 
 Send a follow-up message in an existing thread. Also how you answer an agent's
 [questions](#question). The returned run's `thread` is `undefined` — you already
 hold the thread id.
 
+Leave `agentId` out to go on with the agent, the capabilities and the memory of the
+thread. Passing the thread's own agent does the same. Passing another agent hands the
+thread over to it: the thread then has the capabilities and the memory of that agent.
+
 ### Message parameters
 
-`MessageParams`, accepted by both methods:
+`MessageParams`, accepted by both methods. `SendMessageParams`, the type `chat.send`
+takes, is the same with `agentId` optional:
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `agentId` | `string` | **Required.** The agent to run. |
+| `agentId` | `string` | The agent to run. **Required** on `chat.start`. Optional on `chat.send`: left out, the thread keeps its agent. |
 | `message` | `string` | **Required.** The user's message. At most 30,000 characters. |
 | `fileIds` | `string[]` | Ids from [`chat.uploadFile`](#chatuploadfilefile-params) to attach. At most 5. |
 | `messageScope` | [`MessageScope`](#messagescope) | Turn capabilities on or off, or narrow them, for this message only. Sent as `message.scope`. |
@@ -120,7 +125,7 @@ hold the thread id.
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `name` | `string` | A name for the new thread. |
-| `threadCapabilities` | [`AgentCapabilities`](#agentcapabilities) | Overrides some of the agent's capabilities for this thread, frozen for its life. Sent as `options.capabilities`. |
+| `threadCapabilities` | [`AgentCapabilities`](#agentcapabilities) | Overrides some of the agent's capabilities for this thread, until another agent takes it over. Sent as `options.capabilities`. |
 | `memoryNamespace` | `string` | **Deprecated:** use `threadCapabilities.memory`. The thread's memory namespace. At most 128 characters. See [Memory namespace](#memory-namespace). |
 
 `DisablableTool` (deprecated with `disabledTools`) is `'web'`,
@@ -131,8 +136,8 @@ Invalid arguments throw [`InvalidParams`](errors.md#invalid-parameters) before
 any request is sent. So do these combinations, which the API would refuse or
 which name the same thing twice:
 
-- `threadCapabilities` on `chat.send` (the API answers 422: a follow-up cannot
-  change the thread's capabilities);
+- `threadCapabilities` on `chat.send` (the API answers 422: they are set when the
+  thread starts);
 - `messageScope` with any of `sourceIds`, `documentIds` or `disabledTools` (the
   API answers 422: send only `messageScope`);
 - `memoryNamespace` with `threadCapabilities.memory` (both name the thread's
@@ -169,9 +174,10 @@ to the model plus the tools it picks, so one round can hold several tool calls.
 thread the [memory files](#clientmemory) of one namespace to read and write. The
 deprecated `memoryNamespace` does the same.
 
-- **Fixed when the thread starts.** The thread keeps it for life. `chat.send`
-  takes neither, and passing them there throws `InvalidParams` rather than
-  being dropped. Start a new thread to use another namespace.
+- **Set when the thread starts.** The thread keeps it until a follow-up passes
+  another agent: it then has the namespace of that agent. `chat.send` takes
+  neither, and passing them there throws `InvalidParams` rather than being
+  dropped. Start a new thread to use another namespace.
 - **Left out, the thread may have no memory.** It uses the namespace set on the
   agent, if there is one. Otherwise it runs with no memory tools at all, and no
   error, field or event says so. A value you pass wins over the agent's, and
@@ -296,10 +302,10 @@ answer that is not a URL `SDKError`; a storage refusal its `APIError`.
 ## Capabilities and message scope
 
 A capability is something the agent may use. `threadCapabilities` on
-`chat.start` installs or removes capabilities for the thread's whole life;
-`messageScope` on `chat.start` and `chat.send` turns them on or off, or narrows
-them, for one message. Both are plain objects with camelCase keys, sent in
-snake_case. See the [README](../README.md#capabilities) for a full example.
+`chat.start` installs or removes capabilities for the thread, until another agent
+takes it over; `messageScope` on `chat.start` and `chat.send` turns them on or
+off, or narrows them, for one message. Both are plain objects with camelCase
+keys, sent in snake_case. See the [README](../README.md#capabilities) for a full example.
 
 ### `AgentCapabilities`
 

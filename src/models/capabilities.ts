@@ -3,9 +3,9 @@
  * for one message.
  *
  * A thread capability (`threadCapabilities` on `chat.start`) installs or removes
- * one of the agent's capabilities for the thread's whole life. A message scope
- * (`messageScope` on `chat.start` and `chat.send`) turns one on or off, or narrows
- * its allowlist, for a single message.
+ * one of the agent's capabilities for the thread, until another agent takes it
+ * over. A message scope (`messageScope` on `chat.start` and `chat.send`) turns one
+ * on or off, or narrows its allowlist, for a single message.
  *
  * Validated as strictly as the rest of the chat arguments: there are no
  * shortcuts (`web: true`), the activation is always required, and every problem
@@ -79,9 +79,9 @@ export type MemoryCapability =
     | { activation: 'never' }
 
 /**
- * Overrides some of the agent's capabilities for one thread, frozen for its whole
- * life. Each capability you pass replaces the agent's, so a filter you leave out
- * resets to {@link ALL}; the ones you leave out keep the agent's value.
+ * Overrides some of the agent's capabilities for one thread, until another agent
+ * takes it over. Each capability you pass replaces the agent's, so a filter you
+ * leave out resets to {@link ALL}; the ones you leave out keep the agent's value.
  */
 export interface AgentCapabilities {
     web?: SingleCapability

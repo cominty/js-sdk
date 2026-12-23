@@ -17,7 +17,6 @@ console.log('1:', await first.text())
 
 // `start` returns the thread; follow-ups only need its id.
 const second = await client.chat.send(first.thread.id, {
-    agentId: AGENT_ID,
     message: 'Now show hello-world in it.',
 })
 console.log('2:', await second.text())

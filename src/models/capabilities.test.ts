@@ -426,7 +426,7 @@ describe('threadCapabilities', () => {
         ])
     })
 
-    it('is refused by send: a thread keeps the capabilities it was started with', async () => {
+    it('is refused by send: capabilities are set when the thread starts', async () => {
         const noCall = mockFetch([])
         const error = await client(noCall)
             .chat.send(THREAD_ID, {
@@ -441,8 +441,8 @@ describe('threadCapabilities', () => {
             {
                 param: 'threadCapabilities',
                 message:
-                    'not accepted on a follow-up: a thread keeps the capabilities it was started ' +
-                    'with. Narrow them for this message with messageScope instead',
+                    'not accepted on a follow-up: capabilities are set when the thread starts. ' +
+                    'Narrow them for this message with messageScope instead',
             },
         ])
         expect(noCall.calls).toHaveLength(0)

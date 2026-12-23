@@ -106,7 +106,7 @@ On runtimes without `process.env`, such as edge workers, pass `apiToken` and
 
 ### Picking an agent
 
-Every chat call takes an `agentId`. Browse your agents and copy an id at
+`chat.start` takes an `agentId`. Browse your agents and copy an id at
 [platform.cominty.ai/agents](https://platform.cominty.ai/agents) — they look like
 `__cominty_agents::agent.chat`.
 
@@ -184,18 +184,22 @@ the full event reference and cancellation.
 ### Continue the conversation
 
 `chat.send(threadId, …)` is the mirror of `start` for an existing thread: same
-arguments, same streamable run. The agent keeps the thread's context.
+streamable run. The agent keeps the thread's context.
 
 ```ts
 const first = await client.chat.start({ agentId, message: 'Pick a language.' })
 await first.text()
 
 const second = await client.chat.send(first.thread.id, {
-    agentId,
     message: 'Now show hello-world in it.',
 })
 console.log(await second.text())
 ```
+
+`agentId` is optional on a follow-up. Without it, the thread goes on with its
+agent, capabilities and memory. Passing the thread's own agent does the same.
+Passing another agent hands the thread over to it: the thread then has that agent's
+capabilities and memory.
 
 ### Answer the agent's questions
 
@@ -211,7 +215,7 @@ for (const q of await run.questions()) {
     console.log(q.prompt, q.options)
 }
 
-const reply = await client.chat.send(run.thread.id, { agentId, message: 'Tomorrow 10am' })
+const reply = await client.chat.send(run.thread.id, { message: 'Tomorrow 10am' })
 console.log(await reply.text())
 ```
 
@@ -232,7 +236,6 @@ await run.text()
 
 // The cap is per message, not per thread: pass it again to keep it.
 const reply = await client.chat.send(run.thread.id, {
-    agentId,
     message: 'Yes, continue.',
     maxSteps: 10,
 })
@@ -408,9 +411,9 @@ const run = await client.chat.start({
 
 Three things to know before you rely on it:
 
-- **The namespace is fixed when the thread starts.** The thread keeps it for
-  life, and `chat.send` takes no `threadCapabilities` — passing them throws
-  `InvalidParams`. Start a new thread to use another one.
+- **The namespace is set when the thread starts.** The thread keeps it until a
+  follow-up passes another agent, and `chat.send` takes no `threadCapabilities` —
+  passing them throws `InvalidParams`. Start a new thread to use another one.
 - **A thread with no namespace may have no memory.** Without a `memory`
   capability, a thread uses the namespace set on its agent, if there is one;
   otherwise it runs with no memory tools at all, and no error, field or event
@@ -584,7 +587,7 @@ const run = await client.chat.start({
     agentId,
     message: 'Summarize every board deck',
     threadCapabilities: {
-        // frozen for the thread, start only
+        // for the thread, start only
         web: { activation: 'always' },
         // documentIds left out: defaults to ALL
         indexedDocuments: { activation: 'always', sourceIds: [101] },
@@ -599,7 +602,6 @@ const run = await client.chat.start({
 })
 
 await client.chat.send(run.thread.id, {
-    agentId,
     message: 'Only deck 2024',
     messageScope: {
         indexedDocuments: { enabled: true, sourceIds: [101] },
@@ -624,8 +626,8 @@ await client.chat.send(run.thread.id, {
   throws `InvalidParams`.
 - `memory: { activation: 'always', namespace }` attaches the thread to a memory
   bag, `memory: { activation: 'never' }` runs it without memory. A message has
-  no memory scope. The bag is frozen for the thread: a follow-up cannot change
-  it.
+  no memory scope. The thread keeps its capabilities and its bag until a
+  follow-up passes another agent: it then has those of that agent.
 - `messageScope` has no `skills` or `memory`, and `chat.send` takes no
   `threadCapabilities` (the API would answer 422).
 - A message can only narrow what the thread allows. The server answers 422
@@ -671,11 +673,11 @@ Both `chat.start` and `chat.send` accept:
 
 | Argument | Type | Notes |
 | --- | --- | --- |
-| `agentId` | `string` | **Required.** The agent to run. |
+| `agentId` | `string` | The agent to run. **Required** on `start`. Optional on `send`: leave it out to keep the thread's agent. |
 | `message` | `string` | **Required.** The user's message (max 30,000 chars). |
 | `name` | `string` | `start` only — names the new thread. |
 | `fileIds` | `string[]` | Ids of files uploaded with `chat.uploadFile()` (max 5). |
-| `threadCapabilities` | `AgentCapabilities` | `start` only — capability override, frozen for the thread. Includes the memory bag (`memory`). Sent as `options.capabilities`. |
+| `threadCapabilities` | `AgentCapabilities` | `start` only — capability override, kept until another agent takes over the thread. Includes the memory bag (`memory`). Sent as `options.capabilities`. |
 | `messageScope` | `MessageScope` | Turn capabilities on/off or narrow them for this message. Sent as `message.scope`. |
 | `sourceIds` | `number[]` | **Deprecated** — use `messageScope.indexedDocuments.sourceIds`. |
 | `documentIds` | `string[]` | **Deprecated** — use `messageScope.indexedDocuments.documentIds`. |

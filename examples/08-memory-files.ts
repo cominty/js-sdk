@@ -49,7 +49,7 @@ try {
         console.log(`stale version refused; the current one is ${fresh.version}`)
     }
 
-    // The namespace is fixed when the thread starts. Without a memory capability,
+    // The namespace is set when the thread starts. Without a memory capability,
     // a thread has no memory unless its agent has a namespace of its own.
     const run = await client.chat.start({
         agentId: AGENT_ID,

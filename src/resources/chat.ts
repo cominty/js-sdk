@@ -9,7 +9,7 @@ import {
     type ConversationFile,
     type ExportMessageParams,
     type Message,
-    type MessageParams,
+    type SendMessageParams,
     type StartChatParams,
     type Thread,
 } from '../models/chat.ts'
@@ -68,12 +68,17 @@ export class ChatResource {
      * rather than the whole thread, so the returned run has no `.thread`; you
      * already hold the `threadId`, and `threads.get(threadId)` fetches the rest.
      *
+     * Leave `agentId` out to go on with the agent, the capabilities and the memory
+     * of the thread. Passing the thread's own agent does the same. Passing another
+     * agent hands the thread over to it: the thread then has the capabilities and
+     * the memory of that agent.
+     *
      * `maxSteps` is per message: pass it again to keep a cap. `messageScope`
      * narrows the thread's capabilities for this message only. Neither
-     * `threadCapabilities` nor `memoryNamespace` is taken here: a thread keeps the
-     * ones it was started with, and passing them throws `InvalidParams`.
+     * `threadCapabilities` nor `memoryNamespace` is taken here: they are set
+     * when the thread starts, and passing them throws `InvalidParams`.
      */
-    async send(threadId: string, params: MessageParams): Promise<AssistantRun> {
+    async send(threadId: string, params: SendMessageParams): Promise<AssistantRun> {
         const body = buildChatBody(params, this.#userId, 'chat.send')
         // `name` is a start-only concept; the wire rejects it here.
         delete (body as { name?: string }).name

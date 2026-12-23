@@ -95,6 +95,7 @@ export {
     type MessageRole,
     type MessageStatus,
     type Question,
+    type SendMessageParams,
     type ShareLink,
     type StartChatParams,
     type Thread,
